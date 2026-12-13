@@ -10,15 +10,20 @@
       for (const d of this.displays) { const dx = x < d.x ? d.x - x : x > d.x + d.w ? x - d.x - d.w : 0; if (dx < bd) { bd = dx; best = d; } }
       return best;
     },
-    // Stand on the work-area floor (above the Windows taskbar)
-    floor(x) { const d = this._disp(x); return d.work.y + d.work.h; },
-    // Deeper band so the cat can walk / be clicked more easily along the bottom
-    bandDepth(x) { const d = this._disp(x); return Math.min(220, Math.max(140, d.work.h * 0.22)); },
+    // Keep a clear gap above the Windows taskbar / task manager strip
+    taskbarPad: 36,
+    // Stand on the work-area floor, then lift so the whole cat sits above the taskbar
+    floor(x) {
+      const d = this._disp(x);
+      return d.work.y + d.work.h - (this.taskbarPad || 36);
+    },
+    // Band sits above that raised floor
+    bandDepth(x) { const d = this._disp(x); return Math.min(200, Math.max(120, d.work.h * 0.18)); },
     bandTop(x) { return this.floor(x) - this.bandDepth(x); },
     /** true when the pointer is in the bottom strip where the cat lives */
     cursorInBottom(x, y, pad = 40) {
-      const top = this.bandTop(x) - pad, fl = this.floor(x) + pad;
-      return y >= top && y <= fl + 80;
+      const top = this.bandTop(x) - pad, fl = this.floor(x) + pad + (this.taskbarPad || 36);
+      return y >= top && y <= fl + 40;
     },
     // merged x-intervals the cat may stand in
     intervals() {

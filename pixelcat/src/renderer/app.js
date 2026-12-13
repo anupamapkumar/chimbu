@@ -39,7 +39,9 @@
     const env = { cursor: cur, prefs: app.prefs, pers: app.pers, toys, sfx: (n, o) => PC.audio.play(n, o), idleLong: false };
     const cat = (app.cat = new PC.Cat(env));
     const home = PC.world.displays[0];
-    cat.x = home.work.x + home.work.w * 0.5; cat.y = PC.world.floor(cat.x) - 6;
+    cat.x = home.work.x + home.work.w * 0.5;
+    cat.y = PC.world.floor(cat.x) - 10; // clearly above the taskbar floor line
+    cat.z = 0;
     const ui = PC.ui; ui.init(app);
     let lastInteract = performance.now();
     let idleSleepQueued = false;

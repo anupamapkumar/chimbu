@@ -133,8 +133,12 @@ function createWindow() {
 }
 function setTopLevel(on) {
   if (!win) return;
+  // screen-saver level keeps the cat above the Windows taskbar
   win.setAlwaysOnTop(!!on, on ? 'screen-saver' : 'normal');
-  if (on) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  if (on) {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    try { win.moveTop(); } catch (_) {}
+  }
 }
 
 // Global cursor position (the overlay can't see the mouse while it is click-through)
