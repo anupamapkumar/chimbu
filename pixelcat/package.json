@@ -1,0 +1,45 @@
+{
+  "name": "pixel-cat-pet",
+  "productName": "Pixel Cat",
+  "version": "1.0.0",
+  "description": "An interactive pixel-art calico cat that lives on your Windows desktop.",
+  "main": "src/main.js",
+  "author": "You",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/logic.test.js && node tests/main.mock.test.js",
+    "dist": "electron-builder --win portable nsis --x64",
+    "dist:portable": "electron-builder --win portable --x64",
+    "pack": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.example.pixelcat",
+    "productName": "Pixel Cat",
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "artifactName": "PixelCat-${version}-${target}.${ext}"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build / package output
+dist/
+out/
+release/
+*.exe
+*.dmg
+*.AppImage
+
+# Logs & caches
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm/
+.cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
