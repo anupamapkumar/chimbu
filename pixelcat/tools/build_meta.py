@@ -25,11 +25,26 @@ M = {
  'paw':     dict(facing=-1,  head=[140,75,75],  eyes=[[137,72,13],[163,40,10]]),
  'tilt':    dict(facing=-1,  head=[115,95,85],  eyes=[[120,96,13],[158,64,11]]),
  'look':    dict(facing=-1,  head=[105,70,90],  eyes=[[84,60,8],[131,67,8]]),
+ 'happy':   dict(facing=0,  head=[120,80,75],  eyes=[[98,71,12],[143,71,12]]),
+ 'wink':    dict(facing=0,  head=[120,80,75],  eyes=[[98,71,12]]),
+ 'shy':     dict(facing=0,  head=[120,80,75],  eyes=[]),
+ 'blush':   dict(facing=0,  head=[120,80,75],  eyes=[[98,71,12],[143,71,12]]),
+ 'hearts':  dict(facing=0,  head=[120,80,75],  eyes=[]),
+ 'sleepy':  dict(facing=0,  head=[120,80,75],  eyes=[]),
 }
 TAIL = dict(sit=-1, stand=-1, walk=-1, run=-1, leap=-1, crouch=-1, loaf=1, sleep=1, stretch=1, yawn=-1,
-            lick=1, scratch=1, roll=1, held=1, paw=-1, tilt=-1, look=1)
+            lick=1, scratch=1, roll=1, held=1, paw=-1, tilt=-1, look=1,
+            happy=-1, wink=-1, shy=-1, blush=-1, hearts=-1, sleepy=-1)
+# Extra poses from assets/poses_extra_sheet.jpg (see tools/extract_extra_poses.py)
+extra_path = os.path.join(os.path.dirname(__file__), '_extra_meta.json')
+if os.path.exists(extra_path):
+    extra = json.load(open(extra_path))
+    for k, v in extra.items():
+        M[k] = dict(facing=v['facing'], head=v['head'], eyes=v.get('eyes') or [])
+        TAIL[k] = v.get('tail', -1)
 out = {}
 for k, v in M.items():
+    v = dict(v)
     v['tail'] = TAIL[k]
     im = Image.open(os.path.join(D, 'sprites', k + '.png'))
     out[k] = dict(w=im.width, h=im.height, **v)

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('petAPI', {
   info: () => ipcRenderer.invoke('app:info'),
   notify: (p) => ipcRenderer.send('notify:show', p),
   reportError: (msg) => ipcRenderer.send('app:error', msg),
+  getLayout: () => ipcRenderer.invoke('layout:get'),
   onCursor: (cb) => ipcRenderer.on('cursor', (_e, p) => cb(p)),
   onLayout: (cb) => ipcRenderer.on('layout', (_e, l) => cb(l)),
   onCommand: (cb) => ipcRenderer.on('cmd', (_e, c) => cb(c)),

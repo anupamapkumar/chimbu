@@ -3,27 +3,49 @@
   const PC = (g.PC = g.PC || {});
 
   const world = (PC.world = {
-    displays: [{ x: 0, y: 0, w: 1280, h: 720, work: { x: 0, y: 0, w: 1280, h: 680 } }],
+    displays: [{ x: 0, y: 0, w: 1920, h: 1080, work: { x: 0, y: 0, w: 1920, h: 1040 } }],
+    viewW: 0,
+    viewH: 0,
     setLayout(ds) { this.displays = ds.length ? ds : this.displays; },
+    setView(w, h) { this.viewW = w; this.viewH = h; },
     _disp(x) {
       let best = this.displays[0], bd = Infinity;
       for (const d of this.displays) { const dx = x < d.x ? d.x - x : x > d.x + d.w ? x - d.x - d.w : 0; if (dx < bd) { bd = dx; best = d; } }
       return best;
     },
-    // Keep a clear gap above the Windows taskbar / task manager strip
-    taskbarPad: 36,
-    // Stand on the work-area floor, then lift so the whole cat sits above the taskbar
+    // workArea already ends at the taskbar; keep a tiny gap so paws sit on the desk
+    taskbarPad: 6,
+    taskbarTop(x) {
+      const d = this._disp(x);
+      return d.work.y + d.work.h;
+    },
+    screenBottom(x) {
+      const d = this._disp(x);
+      return d.y + d.h;
+    },
     floor(x) {
       const d = this._disp(x);
-      return d.work.y + d.work.h - (this.taskbarPad || 36);
+      const viewH = this.viewH || d.h;
+      // If the overlay already stops at the work area, sit on that bottom.
+      // If it covers the whole monitor, lift only by the real taskbar height.
+      const fullCover = viewH >= d.h - 12;
+      const taskbar = Math.max(0, (d.y + d.h) - (d.work.y + d.work.h));
+      const lift = fullCover ? Math.max(taskbar, 40) : (this.taskbarPad || 6);
+      return Math.max(80, viewH - lift);
     },
-    // Band sits above that raised floor
-    bandDepth(x) { const d = this._disp(x); return Math.min(200, Math.max(120, d.work.h * 0.18)); },
+    // Use most of the desktop, not a short boxed strip
+    bandDepth(x) {
+      const d = this._disp(x);
+      return Math.min(d.work.h * 0.72, Math.max(280, d.work.h * 0.55));
+    },
     bandTop(x) { return this.floor(x) - this.bandDepth(x); },
-    /** true when the pointer is in the bottom strip where the cat lives */
-    cursorInBottom(x, y, pad = 40) {
-      const top = this.bandTop(x) - pad, fl = this.floor(x) + pad + (this.taskbarPad || 36);
-      return y >= top && y <= fl + 40;
+    inTaskbar(x, y) {
+      return y >= this.taskbarTop(x);
+    },
+    /** true when the pointer is in the lower desk (incl. the strip above the taskbar) */
+    cursorInBottom(x, y, pad = 80) {
+      const top = this.floor(x) - Math.max(220, this.bandDepth(x) * 0.45) - pad;
+      return y >= top && y <= this.screenBottom(x) + 8;
     },
     // merged x-intervals the cat may stand in
     intervals() {
@@ -36,7 +58,18 @@
       for (const i of iv) { const lo = i[0] + margin, hi = i[1] - margin; const c = PC.clamp(x, lo, Math.max(lo, hi)); const d = Math.abs(c - x); if (d < bd) { bd = d; best = c; } }
       return best == null ? x : best;
     },
-    randomY(x) { return PC.rand(this.bandTop(x), this.floor(x)); },
+    /** Left (-1) or right (+1) desk edge on the monitor under x, above the taskbar strip. */
+    sideEdge(x, side, margin = 40) {
+      const d = this._disp(x);
+      const m = Math.max(18, margin);
+      const ex = side < 0 ? d.work.x + m : d.work.x + d.work.w - m;
+      return { x: this.clampX(ex, m), y: this.floor(ex), side: side < 0 ? -1 : 1 };
+    },
+    randomY(x) {
+      const fl = this.floor(x), top = this.bandTop(x);
+      if (Math.random() < 0.85) return PC.rand(Math.max(top, fl - 48), fl);
+      return PC.rand(top, fl);
+    },
     clampY(x, y) { return PC.clamp(y, this.bandTop(x), this.floor(x)); },
     randomSpot(margin) {
       const iv = this.intervals(); const tot = iv.reduce((s, i) => s + (i[1] - i[0]), 0); let r = Math.random() * tot, x = iv[0][0];
@@ -92,6 +125,7 @@
       const lo = world.clampX(b.x, 14); if (lo !== b.x) { b.x = lo; b.vx *= -0.6; }
       const top = world.bandTop(b.x), fl = world.floor(b.x); if (b.y < top) { b.y = top; b.vy = Math.abs(b.vy) * 0.5; } if (b.y > fl) { b.y = fl; b.vy = -Math.abs(b.vy) * 0.5; }
       b.rest = (Math.abs(b.vx) + Math.abs(b.vy) + Math.abs(b.vz) < 8 && b.z === 0) ? b.rest + dt : 0;
+      if (b.rest > 22) this.ball = null;
     },
     draw(ctx, S) {
       const sc = Math.max(0.6, S * 1.9);

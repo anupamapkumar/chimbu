@@ -3,7 +3,7 @@
 (function (g) {
   const PC = (g.PC = g.PC || {});
   const BASE = '../../assets/';
-  const POSES = ['sit','stand','walk','run','leap','crouch','loaf','sleep','stretch','yawn','lick','scratch','roll','held','paw','tilt','look'];
+  const POSES = ['sit','stand','walk','run','leap','crouch','loaf','sleep','stretch','yawn','lick','scratch','roll','held','paw','tilt','look','happy','wink','shy','blush','hearts','sleepy','angry','shocked','wave','reach','box','butterfly','back','peek','yarn'];
 
   const loadImg = (src) => new Promise((res, rej) => {
     const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('missing ' + src)); im.src = src;
@@ -52,12 +52,16 @@
       return m.a[y * m.w + x] === 1;
     },
     hitNear(k, u, v, pad) {
-      for (let dy = -pad; dy <= pad; dy += pad || 1) for (let dx = -pad; dx <= pad; dx += pad || 1) if (this.hit(k, u + dx, v + dy)) return true;
+      const step = Math.max(1, Math.floor(pad / 4));
+      for (let dy = -pad; dy <= pad; dy += step) for (let dx = -pad; dx <= pad; dx += step) if (this.hit(k, u + dx, v + dy)) return true;
       return false;
     },
     // which body part is at native sprite coords (u,v)?
     region(k, u, v) {
-      const m = this.meta[k]; const [hx, hy, hr] = m.head;
+      const m = this.meta[k]; const [hx, hy, rawHr] = m.head;
+      // Clamp head radius so wide/new poses don't mark the whole body as "head"
+      // (that made every drag pet instead of pick-up).
+      const hr = Math.min(rawHr, Math.min(m.w, m.h) * 0.30, 70);
       if (Math.hypot(u - hx, v - hy) <= hr) return 'head';
       const lying = m.h / m.w < 0.78;
       const tl = m.tail < 0;                                  // tail on the left of the native sprite

@@ -4,12 +4,12 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-')); const log = []; const
 const dsp = (x, y, w, h, wy, wh) => ({ bounds: { x, y, width: w, height: h }, workArea: { x, y, width: w, height: wy ? wh : h - 40 } });
 const displays = [dsp(0, 0, 1920, 1080), dsp(-1280, 100, 1280, 1024)];
 class Win { constructor(o) { this.o = o; log.push(['win', o]); this.wc = { send: (...a) => log.push(['send', ...a]), on() {}, }; this.webContents = this.wc; this.b = { ...o }; }
-  setIgnoreMouseEvents(...a) { log.push(['ignore', ...a]); } setAlwaysOnTop(...a) { log.push(['top', ...a]); } setVisibleOnAllWorkspaces() {}
-  loadURL(u) { log.push(['url', u]); } once(e, f) { if (e === 'ready-to-show') setTimeout(f, 0); } on() {} setBounds(b) { this.b = b; log.push(['bounds', b]); }
+  setIgnoreMouseEvents(...a) { log.push(['ignore', ...a]); } setAlwaysOnTop(...a) { log.push(['top', ...a]); } setVisibleOnAllWorkspaces() {} setPosition() {} setSize() {}
+  loadURL(u) { log.push(['url', u]); } once(e, f) { if (e === 'ready-to-show') setTimeout(f, 0); } on() {} setBounds(b) { this.b = b; log.push(['bounds', b]); } isDestroyed() { return false; } destroy() { log.push(['destroy']); } removeAllListeners() {}
   getBounds() { return this.b; } isVisible() { return true; } showInactive() { log.push(['show']); } hide() {} setFocusable(v) { log.push(['focusable', v]); } focus() {} }
-const electron = { app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => readyP, getPath: () => tmp, isPackaged: false, quit() { log.push(['quit']); }, getVersion: () => '1', setLoginItemSettings: (o) => log.push(['login', o]) },
+const electron = { app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => readyP, getPath: () => tmp, isPackaged: false, quit() { log.push(['quit']); }, exit() { log.push(['quit']); }, getVersion: () => '1', setLoginItemSettings: (o) => log.push(['login', o]) },
   BrowserWindow: Win, screen: { getAllDisplays: () => displays, getPrimaryDisplay: () => displays[0], getCursorScreenPoint: () => ({ x: 10, y: 10 }), on() {} },
-  ipcMain: { on: (c, f) => (ipc[c] = f), handle: (c, f) => (handlers[c] = f) }, Tray: class { setToolTip() {} setContextMenu() {} on() {} }, Menu: { buildFromTemplate: (t) => t },
+  ipcMain: { on: (c, f) => (ipc[c] = f), handle: (c, f) => (handlers[c] = f) }, Tray: class { setToolTip() {} setContextMenu() {} on() {} destroy() {} }, Menu: { buildFromTemplate: (t) => t },
   nativeImage: { createFromPath: () => ({}) }, protocol: { registerSchemesAsPrivileged() {}, handle: (s, f) => (electron._h = f) }, net: { fetch: (u) => u } };
 const orig = Module._load; Module._load = function (r, ...a) { return r === 'electron' ? electron : orig.call(this, r, ...a); };
 require('../src/main.js'); setTimeout(ready, 0); readyP.then(async () => {

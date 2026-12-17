@@ -13,20 +13,23 @@
       // settings wiring
       const P = app.prefs, bind = (key, fmt) => {
         const el = $('s-' + key); if (!el) return;
-        const apply = () => { P[key] = el.type === 'checkbox' ? el.checked : parseFloat(el.value); const v = $('v-' + key); if (v) v.textContent = fmt ? fmt(P[key]) : ''; app.prefsChanged(key); };
+        const read = () => el.type === 'checkbox' ? el.checked : (el.tagName === 'SELECT' ? el.value : parseFloat(el.value));
+        const apply = () => { P[key] = read(); const v = $('v-' + key); if (v) v.textContent = fmt ? fmt(P[key]) : ''; app.prefsChanged(key); };
         el.addEventListener('input', apply); el.addEventListener('change', apply);
       };
       bind('size', (v) => Math.round(v * 100) + '%'); bind('speed', (v) => v.toFixed(1) + 'x'); bind('volume', (v) => Math.round(v * 100) + '%');
-      for (const k of ['randomWalk', 'alwaysOnTop', 'sound', 'autoStart', 'multiMonitor']) bind(k);
+      for (const k of ['randomWalk', 'alwaysOnTop', 'sound', 'notifications', 'notifyFreq', 'autoStart', 'multiMonitor']) bind(k);
       $('s-close').onclick = $('s-done').onclick = () => this.closeAll();
-      $('s-reset').onclick = () => { app.pers.add({ happiness: 70 - app.pers.happiness, energy: 90 - app.pers.energy, sleepiness: 15 - app.pers.sleepiness }); this.refreshBars(); };
+      $('s-reset').onclick = () => { app.pers.add({ happiness: 70 - app.pers.happiness, energy: 90 - app.pers.energy, sleepiness: 15 - app.pers.sleepiness, affection: 50 - app.pers.affection, hunger: 25 - app.pers.hunger }); this.refreshBars(); };
       $('r-ok').onclick = () => this.closeRename(true); $('r-cancel').onclick = () => this.closeRename(false);
       $('r-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') this.closeRename(true); });
     },
     isOpen() { return ['menu', 'settings', 'rename'].some((i) => !$(i).classList.contains('hidden')); },
     refreshBars() {
       const p = this.app.pers; $('m-name').textContent = p.name;
-      for (const k of ['happiness', 'energy', 'sleepiness', 'affection']) $('b-' + k).style.setProperty('--v', Math.round(p[k]) + '%');
+      for (const k of ['happiness', 'energy', 'sleepiness', 'affection', 'hunger']) {
+        const el = $('b-' + k); if (el) el.style.setProperty('--v', Math.round(p[k]) + '%');
+      }
     },
     openMenu(x, y) {
       this.closeAll(); this.refreshBars();
@@ -41,7 +44,8 @@
     openSettings() {
       this.closeAll(); const P = this.app.prefs;
       for (const k of ['size', 'speed', 'volume']) { $('s-' + k).value = P[k]; $('s-' + k).dispatchEvent(new Event('input')); }
-      for (const k of ['randomWalk', 'alwaysOnTop', 'sound', 'autoStart', 'multiMonitor']) $('s-' + k).checked = !!P[k];
+      for (const k of ['randomWalk', 'alwaysOnTop', 'sound', 'notifications', 'autoStart', 'multiMonitor']) $('s-' + k).checked = !!P[k];
+      if ($('s-notifyFreq')) $('s-notifyFreq').value = P.notifyFreq || 'normal';
       $('settings').classList.remove('hidden'); $('shield').classList.remove('hidden');
     },
     openRename() {

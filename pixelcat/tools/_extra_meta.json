@@ -1,0 +1,11 @@
+{
+  "angry": { "w": 317, "h": 236, "facing": 0, "head": [158, 78, 58], "eyes": [], "tail": -1 },
+  "shocked": { "w": 178, "h": 168, "facing": 0, "head": [89, 58, 48], "eyes": [], "tail": -1 },
+  "wave": { "w": 215, "h": 182, "facing": 0, "head": [90, 58, 50], "eyes": [], "tail": -1 },
+  "reach": { "w": 321, "h": 243, "facing": 0, "head": [166, 58, 55], "eyes": [], "tail": 1 },
+  "box": { "w": 353, "h": 228, "facing": 0, "head": [194, 62, 52], "eyes": [], "tail": 1 },
+  "butterfly": { "w": 171, "h": 198, "facing": 0, "head": [82, 55, 48], "eyes": [], "tail": -1 },
+  "back": { "w": 244, "h": 225, "facing": 0, "head": [122, 55, 55], "eyes": [], "tail": 1 },
+  "peek": { "w": 472, "h": 170, "facing": 1, "head": [300, 95, 48], "eyes": [], "tail": -1 },
+  "yarn": { "w": 430, "h": 190, "facing": 1, "head": [140, 70, 50], "eyes": [], "tail": -1 }
+}

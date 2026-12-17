@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Pixel Cat - main process.
+ * Desktop Cat - main process.
  *
  * One transparent, frameless, always-on-top, click-through overlay window covers the
  * monitor(s). The renderer draws the cat on a canvas and tells us (via IPC) whenever the
@@ -29,7 +29,7 @@ const STORE_FILE = () => path.join(app.getPath('userData'), 'pixelcat.json');
 const DEFAULT_STORE = {
   prefs: {
     size: 1, speed: 1, randomWalk: true, alwaysOnTop: true, sound: true,
-    volume: 0.6, autoStart: false, multiMonitor: true,
+    volume: 0.6, autoStart: false, multiMonitor: true, notifications: true, notifyFreq: 'normal',
   },
   pet: null,
 };
@@ -47,7 +47,8 @@ function notifyIcon() {
 }
 function showToast(title, body) {
   if (!Notification.isSupported()) return false;
-  const n = new Notification({ title: title || 'Pixel Cat', body: body || '', icon: notifyIcon() });
+  if (quitting) return false;
+  const n = new Notification({ title: title || 'Desktop Cat', body: body || '', icon: notifyIcon() });
   n.on('click', () => {
     showCat();
     if (win) win.webContents.send('cmd', 'callCat');
@@ -99,7 +100,8 @@ function computeLayout() {
 function applyLayout() {
   if (!win) return;
   const { bounds, displays } = computeLayout();
-  win.setBounds(bounds);
+  try { win.setBounds(bounds); } catch (_) {}
+  try { win.setPosition(bounds.x, bounds.y); win.setSize(bounds.width, bounds.height); } catch (_) {}
   win.webContents.send('layout', { displays, origin: { x: bounds.x, y: bounds.y } });
 }
 
@@ -110,6 +112,7 @@ function createWindow() {
     ...bounds,
     transparent: true, frame: false, hasShadow: false, resizable: false, movable: false,
     minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true,
+    enableLargerThanScreen: true,
     focusable: false,            // clicking the cat must never steal focus from your work
     alwaysOnTop: store.prefs.alwaysOnTop, show: false, backgroundColor: '#00000000',
     webPreferences: {
@@ -124,10 +127,10 @@ function createWindow() {
   win.once('ready-to-show', () => { applyLayout(); win.showInactive(); });
   win.webContents.on('did-finish-load', applyLayout);
   win.webContents.on('did-fail-load', (_e, code, desc) => {
-    showToast('Pixel Cat failed', `Could not load UI (${code}): ${desc}`);
+    showToast('Desktop Cat failed', `Could not load UI (${code}): ${desc}`);
   });
   win.webContents.on('render-process-gone', (_e, details) => {
-    showToast('Pixel Cat crashed', details && details.reason ? details.reason : 'renderer gone');
+    showToast('Desktop Cat crashed', details && details.reason ? details.reason : 'renderer gone');
   });
   win.on('closed', () => { win = null; });
 }
@@ -146,33 +149,58 @@ function startCursorPolling() {
   cursorTimer = setInterval(() => {
     if (!win || !win.isVisible()) return;
     const p = screen.getCursorScreenPoint();
-    if (p.x === lastCursor.x && p.y === lastCursor.y) return;
+    // Always send at a low rate even if still — keeps click-through in sync
+    const moved = p.x !== lastCursor.x || p.y !== lastCursor.y;
     lastCursor = p;
     const b = win.getBounds();
-    win.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y });
-  }, 33);
+    if (moved || (Date.now() % 200 < 40)) {
+      win.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y });
+    }
+  }, 16);
 }
 
 // ---------------------------------------------------------------- tray
 function buildTray() {
   const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'tray.png'));
   tray = new Tray(icon);
-  tray.setToolTip('Pixel Cat');
+  tray.setToolTip('Desktop Cat');
   const menu = Menu.buildFromTemplate([
     { label: 'Show cat', click: () => showCat() },
     { label: 'Hide cat', click: () => hideCat() },
     { label: 'Call cat to me', click: () => { showCat(); win && win.webContents.send('cmd', 'callCat'); } },
     { type: 'separator' },
-    { label: 'Exit', click: () => app.quit() },
+    { label: 'Exit', click: () => quitApp() },
   ]);
   tray.setContextMenu(menu);
   tray.on('click', () => showCat());
 }
 function showCat() { if (win) { win.showInactive(); win.webContents.send('cmd', 'shown'); } }
 function hideCat() { if (win) { win.webContents.send('cmd', 'hidden'); win.hide(); } }
+function quitApp() {
+  if (quitting && !win) { try { app.exit(0); } catch (_) {} try { process.exit(0); } catch (_) {} return; }
+  quitting = true;
+  clearInterval(cursorTimer); cursorTimer = null;
+  try { flushStore(); } catch (_) {}
+  try { if (tray) { tray.destroy(); tray = null; } } catch (_) {}
+  try {
+    if (win && !win.isDestroyed()) {
+      try { win.setIgnoreMouseEvents(true); } catch (_) {}
+      win.removeAllListeners();
+      win.destroy();
+    }
+  } catch (_) {}
+  win = null;
+  try { app.exit(0); } catch (_) {}
+  // Failsafe if Electron hangs after destroy (stuck overlay / can't Exit)
+  setTimeout(() => { try { process.exit(0); } catch (_) {} }, 400);
+}
 
 // ---------------------------------------------------------------- IPC
 function wireIpc() {
+  ipcMain.handle('layout:get', () => {
+    applyLayout();
+    return computeLayout();
+  });
   ipcMain.handle('store:load', () => store);
   ipcMain.on('store:prefs', (_e, prefs) => {
     const prevMulti = store.prefs.multiMonitor;
@@ -197,17 +225,18 @@ function wireIpc() {
     if (on) win.focus();
   });
   ipcMain.on('app:hide', hideCat);
-  ipcMain.on('app:quit', () => app.quit());
+  ipcMain.on('app:quit', () => quitApp());
   ipcMain.handle('app:info', () => ({ packaged: app.isPackaged, version: app.getVersion() }));
   ipcMain.on('notify:show', (_e, payload = {}) => {
     const now = Date.now();
-    if (now - lastNotifyAt < 45000) return; // hard cooldown even if renderer misbehaves
+    if (quitting) return;
+    if (now - lastNotifyAt < 20000) return; // hard cooldown even if renderer misbehaves
     lastNotifyAt = now;
     showToast(payload.title, payload.body);
   });
   ipcMain.on('app:error', (_e, msg) => {
-    showToast('Pixel Cat failed', String(msg || 'Something went wrong').slice(0, 180));
-    try { if (tray) tray.displayBalloon({ title: 'Pixel Cat', content: String(msg || 'Startup error').slice(0, 180) }); } catch (_) {}
+    showToast('Desktop Cat failed', String(msg || 'Something went wrong').slice(0, 180));
+    try { if (tray) tray.displayBalloon({ title: 'Desktop Cat', content: String(msg || 'Startup error').slice(0, 180) }); } catch (_) {}
   });
 }
 
@@ -227,6 +256,6 @@ if (!app.requestSingleInstanceLock()) {
       screen.on(ev, () => setTimeout(applyLayout, 250));
     }
   });
-  app.on('before-quit', () => { quitting = true; clearInterval(cursorTimer); flushStore(); });
+  app.on('before-quit', () => { quitting = true; clearInterval(cursorTimer); try { if (tray) tray.destroy(); } catch (_) {} flushStore(); });
   app.on('window-all-closed', () => { if (quitting || process.platform !== 'darwin') app.quit(); });
 }

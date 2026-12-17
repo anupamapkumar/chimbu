@@ -1,11 +1,12 @@
 /* The cat: state machine (IDLE, WALK, RUN, SIT, SLEEP, WAKE, JUMP, LAND, PLAY, GROOM, STRETCH,
-   PETTED, DRAGGED, STARTLED) + procedural animation on top of the 16 extracted poses. */
+   PETTED, DRAGGED, STARTLED) + procedural animation on top of extracted poses. */
 (function (g) {
   const PC = (g.PC = g.PC || {});
   const { rand, randi, clamp, pick, ease } = PC;
   const BASE_SCALE = 0.42;                       // sprite scale at "size 100%" (sit pose ~ 100px tall)
   const STATES = ['IDLE', 'WALK', 'RUN', 'SIT', 'SLEEP', 'WAKE', 'JUMP', 'LAND', 'PLAY', 'GROOM', 'STRETCH', 'PETTED', 'DRAGGED', 'STARTLED'];
-  const FADE = 0.08;                             // pose cross-fade time (smooth transitions)
+  const FADE = 0.2;                              // pose cross-fade time (smooth transitions)
+  const NO_FADE = new Set(['WALK', 'RUN', 'JUMP', 'LAND', 'PLAY', 'GROOM', 'DRAGGED', 'STARTLED']);
 
   class Cat {
     constructor(env) {
@@ -88,8 +89,16 @@
       this.gaze.x += (gx - this.gaze.x) * Math.min(1, dt * 10); this.gaze.y += (gy - this.gaze.y) * Math.min(1, dt * 10);
       d.gaze = (Math.abs(this.gaze.x) + Math.abs(this.gaze.y) > 0.05) ? { x: this.gaze.x, y: this.gaze.y } : null;
       d.t = this.clock;
-      // cross-fade to a new pose
-      if (d.pose !== this.cur.pose) { if (this.cur.d && this.state !== 'WALK' && this.state !== 'RUN' && this.state !== 'JUMP') { this.prev = { pose: this.cur.pose, d: this.cur.d }; this.fade = 0; } this.cur.pose = d.pose; }
+      // cross-fade to a new pose (one cat, not two stacked sprites)
+      if (d.pose !== this.cur.pose) {
+        if (this.cur.d && !NO_FADE.has(this.state) && this.fade >= 1) {
+          this.prev = { pose: this.cur.pose, d: { ...this.cur.d } };
+          this.fade = 0;
+        } else if (NO_FADE.has(this.state)) {
+          this.prev = null; this.fade = 1;
+        }
+        this.cur.pose = d.pose;
+      }
       this.cur.d = d; this.lastDesc = d;
       if (this.fade < 1) { this.fade = Math.min(1, this.fade + dt / FADE); if (this.fade >= 1) this.prev = null; }
     }
@@ -101,43 +110,93 @@
       // soft ground shadow (shrinks while airborne)
       const m = PC.sprites.meta[this.cur.pose]; const sw = (m.w * S * 0.36) * (1 - Math.min(0.45, this.z / 400)); const shx = this.x + (m.w / 2 - m.ax) * (m.facing ? this.dir * m.facing : this.dir) * S;
       ctx.fillStyle = 'rgba(40,30,55,0.20)'; ctx.beginPath(); ctx.ellipse(shx, this.y + 2, sw, Math.max(3, 9 * S / BASE_SCALE * 0.5), 0, 0, 7); ctx.fill();
-      if (this.prev && this.prev.d && this.fade < 1) { const o = base(this.prev.d); PC.drawPose(ctx, this.prev.pose, { ...o, dir: this.dir }, S); const c = base(d); c.alpha = this.fade; PC.drawPose(ctx, this.cur.pose, c, S); }
-      else PC.drawPose(ctx, this.cur.pose, base(d), S);
+      if (this.prev && this.prev.d && this.fade < 1) {
+        const o = base(this.prev.d); o.alpha = 1 - this.fade;
+        PC.drawPose(ctx, this.prev.pose, { ...o, dir: this.dir }, S);
+        const c = base(d); c.alpha = this.fade;
+        PC.drawPose(ctx, this.cur.pose, c, S);
+      } else PC.drawPose(ctx, this.cur.pose, base(d), S);
     }
     // bounding box (for dirty-rect clearing)
     box() { const S = this.S, r = 380 * S * 1.45; return { x: this.x - r, y: this.y - this.z - r * 1.15 - 70, w: r * 2, h: r * 1.15 + 70 + 40 + this.z * 0 }; }
 
     // ------------------------------------------------------------ hit testing -> sprite space
     toSprite(px, py) {
-      const d = this.cur.d; if (!d) return null; const k = this.cur.pose, m = PC.sprites.meta[k]; if (!m) return null; const S = this.S;
-      let x = px - (this.x + d.dx), y = py - (this.y - this.z + d.dy);
+      const d = this.cur.d || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 };
+      const k = this.cur.pose, m = PC.sprites.meta[k]; if (!m) return null; const S = this.S;
+      let x = px - (this.x + (d.dx || 0)), y = py - (this.y - this.z + (d.dy || 0));
       if (d.rot) { const c = Math.cos(-d.rot), s = Math.sin(-d.rot); const nx = x * c - y * s, ny = x * s + y * c; x = nx; y = ny; }
       const flip = (m.facing ? this.dir * m.facing : this.dir) || 1;
-      const u = x / (flip * Math.max(0.1, d.sx) * S) + m.ax, v = y / (Math.max(0.1, d.sy) * S) + m.h;
+      const u = x / (flip * Math.max(0.1, d.sx || 1) * S) + m.ax, v = y / (Math.max(0.1, d.sy || 1) * S) + m.h;
       return { k, u, v, m };
     }
-    /** Generous tap target: pixel mask first, then a soft body oval so fluffy poses are easy to click */
+    /** Screen-space tap box around the drawn cat (reliable; used for click-through) */
+    hitBox(pad = 28) {
+      const m = PC.sprites.meta[this.cur.pose];
+      const S = this.S, d = this.cur.d || { dx: 0, dy: 0, sx: 1, sy: 1, rot: 0 };
+      const sx = Math.max(0.1, d.sx || 1), sy = Math.max(0.1, d.sy || 1);
+      const w = (m ? m.w : 220) * S * sx;
+      const h = (m ? m.h : 220) * S * sy;
+      const feetX = this.x + (d.dx || 0);
+      const feetY = this.y - this.z + (d.dy || 0);
+      // Match drawPose: feet at (feetX,feetY), sprite anchored on head x (ax)
+      const ax = (m && m.ax != null ? m.ax : (m ? m.w / 2 : 110)) * S * sx;
+      const flip = ((m && m.facing ? this.dir * m.facing : this.dir) || 1) < 0 ? -1 : 1;
+      // Sprite AABB in local (unrotated) space relative to feet
+      let l = flip > 0 ? -ax : -(w - ax);
+      let r = flip > 0 ? (w - ax) : ax;
+      let t = -h, b = 0;
+      // Grow for rotation so the invisible hit box stays on the drawn cat while held
+      const rot = d.rot || 0;
+      if (Math.abs(rot) > 0.02) {
+        const c = Math.cos(rot), s = Math.sin(rot);
+        const pts = [[l, t], [r, t], [l, b], [r, b]];
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const [px, py] of pts) {
+          const rx = px * c - py * s, ry = px * s + py * c;
+          if (rx < x0) x0 = rx; if (rx > x1) x1 = rx;
+          if (ry < y0) y0 = ry; if (ry > y1) y1 = ry;
+        }
+        l = x0; r = x1; t = y0; b = y1;
+      }
+      let x0 = feetX + l - pad;
+      let bw = (r - l) + pad * 2;
+      let y0 = feetY + t - pad;
+      let bh = (b - t) + pad * 2 + 28;
+      // Cap absurdly wide poses so click-through doesn't eat half the desktop
+      const maxW = 300 * this.k + pad * 2;
+      if (bw > maxW) { x0 += (bw - maxW) / 2; bw = maxW; }
+      return { x: x0, y: y0, w: bw, h: bh };
+    }
+    /** Generous tap target: AABB first, then pixel mask — oval aligned to sprite body, not feet alone */
     hit(px, py) {
+      const box = this.hitBox(28);
+      if (px < box.x || py < box.y || px > box.x + box.w || py > box.y + box.h) return false;
       const s = this.toSprite(px, py);
-      if (!s || !s.m) return false;
-      // ~12 native px pad so small-scale fur edges still catch clicks
-      if (PC.sprites.hitNear(s.k, s.u, s.v, 12)) return true;
-      const m = s.m, S = this.S, d = this.cur.d;
-      const bw = m.w * S * Math.max(0.1, d.sx) * 0.55;
-      const bh = m.h * S * Math.max(0.1, d.sy) * 0.55;
-      const cx = this.x + (d.dx || 0);
-      const cy = this.y - this.z + (d.dy || 0) - bh * 0.85;
+      if (!s || !s.m) return true;
+      if (PC.sprites.hitNear(s.k, s.u, s.v, 14)) return true;
+      const m = s.m, S = this.S, d = this.cur.d || { sx: 1, sy: 1, dx: 0, dy: 0 };
+      const sx = Math.max(0.1, d.sx || 1), sy = Math.max(0.1, d.sy || 1);
+      const w = m.w * S * sx, h = m.h * S * sy;
+      const ax = (m.ax != null ? m.ax : m.w / 2) * S * sx;
+      const flip = ((m.facing ? this.dir * m.facing : this.dir) || 1) < 0 ? -1 : 1;
+      const feetX = this.x + (d.dx || 0);
+      const feetY = this.y - this.z + (d.dy || 0);
+      // Body centre of the drawn sprite (fixes invisible offset box beside the cat)
+      const cx = feetX + (flip > 0 ? (w * 0.5 - ax) : (ax - w * 0.5));
+      const cy = feetY - h * 0.55;
+      const bw = w * 0.48, bh = h * 0.55;
       const dx = (px - cx) / Math.max(8, bw), dy = (py - cy) / Math.max(8, bh);
       return dx * dx + dy * dy <= 1.15;
     }
     regionAt(px, py) {
       const s = this.toSprite(px, py);
-      if (!s) return 'body';
-      if (PC.sprites.hitNear(s.k, s.u, s.v, 12)) return PC.sprites.region(s.k, s.u, s.v);
-      // Outside exact pixels but inside oval: treat upper area as head for petting
+      if (!s || !s.m) return 'body';
+      if (PC.sprites.hitNear(s.k, s.u, s.v, 16)) return PC.sprites.region(s.k, s.u, s.v);
       const m = s.m;
-      if (s.v < m.h * 0.45) return 'head';
-      if (s.v > m.h * 0.8) return 'paws';
+      if (s.v < m.h * 0.42) return 'head';
+      if (s.v > m.h * 0.82) return 'paws';
+      if (s.v > m.h * 0.45 && s.u > m.w * 0.28 && s.u < m.w * 0.72) return 'belly';
       return 'body';
     }
 
@@ -152,13 +211,14 @@
       if (Math.abs(dx) > 70 * k) this.faceDir(dx > 0 ? 1 : -1);
       this.watchAt -= dt;
       if (this.watchAt <= 0) {
-        // Longer hold times so the cat does not thrash between poses while you work
-        this.watchAt = rand(1.6, 3.2);
-        if (dist > 900 * k) this.watchPose = 'sit';
-        else if (allowPaw && dist < 190 * k && c.speed > 55 && Math.random() < 0.28) { this.watchPose = 'paw'; this.watchAt = rand(1.0, 1.8); }
-        else if (dy < -90 * k && Math.abs(dx) < 420 * k && Math.random() < 0.55) this.watchPose = 'look';
-        else if (Math.abs(dx) < 300 * k && Math.random() < 0.22) this.watchPose = 'tilt';
-        else this.watchPose = 'sit';
+        this.watchAt = rand(3.2, 6.5);
+        let next = this.watchPose || 'sit';
+        if (dist > 900 * k) next = 'sit';
+        else if (allowPaw && dist < 190 * k && c.speed > 55) { next = 'paw'; this.watchAt = rand(0.9, 1.5); }
+        else if (dy < -110 * k && Math.abs(dx) < 380 * k) next = 'look';
+        else if (Math.abs(dx) < 200 * k && next !== 'tilt' && Math.random() < 0.22) next = 'tilt';
+        else next = 'sit';
+        this.watchPose = next;
       }
       d.pose = this.watchPose;
       if (d.pose === 'paw') d.rot = Math.sin(this.clock * 9) * 0.03;
@@ -179,8 +239,10 @@
     }
     // ---------------------------------------------------------------- IDLE (stand-up behaviours)
     enter_IDLE(a) {
-      this.act = a.act || pick(['stand', 'look', 'tilt', 'meow', 'tailflick', 'watch']);
-      const durs = { stand: [2, 5], look: [3.2, 4.5], tilt: [2, 3], meow: [1.4, 1.6], tailflick: [2.5, 4], watch: [4, 9], lookback: [1.8, 2.4] };
+      this.act = a.act || pick(['stand', 'look', 'tilt', 'meow', 'tailflick', 'watch', 'wink', 'shy', 'blush', 'hearts', 'sleepy']);
+      const durs = { stand: [2, 5], look: [3.2, 4.5], tilt: [2, 3], meow: [1.4, 1.6], tailflick: [2.5, 4], watch: [4, 9], lookback: [1.8, 2.4],
+        wink: [1.6, 2.4], shy: [2.4, 4], blush: [2.2, 3.6], hearts: [2.4, 4.2], sleepy: [3, 5.5], happy: [2, 3.5],
+        wave: [2.2, 3.6], box: [5, 9], peek: [3.5, 6], butterfly: [4, 7], back: [4, 8] };
       this.data.dur = a.dur || rand(...(durs[this.act] || [2, 4])); this.data.n = 0;
       if (this.act === 'meow') { this.data.fired = false; }
     }
@@ -204,6 +266,31 @@
         d.look = true;
       }
       else if (A === 'watch') { this.watchCursor(d, dt, true); this.breathe(d); d.tail = 0.3; }
+      else if (A === 'wink') { d.pose = 'wink'; this.breathe(d); d.tail = 0.25; d.look = false; if (!this.data.q) { this.data.q = 1; this.bubble('note', 18, 0, { life: 1.1 }); } }
+      else if (A === 'shy') { d.pose = 'shy'; this.breathe(d, 0.016, 0.7); d.tail = 0.4; d.look = false; if (Math.random() < dt * 1.2) this.bubble('heart', rand(-16, 16), rand(-4, 10), { life: 1.1, size: 0.75 }); }
+      else if (A === 'blush') { d.pose = 'blush'; this.breathe(d); d.tail = 0.3; d.look = true; }
+      else if (A === 'hearts') { d.pose = 'hearts'; this.breathe(d, 0.014, 0.9); d.tail = 0.8; d.look = false; if (Math.random() < dt * 2.2) this.bubble('heart', rand(-28, 28), rand(-8, 16), { life: 1.3, size: rand(0.7, 1.2) }); }
+      else if (A === 'sleepy') { d.pose = 'sleepy'; this.breathe(d, 0.02, 0.35); d.tail = 0.15; d.look = false; }
+      else if (A === 'happy') { d.pose = 'happy'; this.breathe(d, 0.016, 0.8); d.tail = 0.7; d.look = false; if (Math.random() < dt * 1.6) this.bubble('heart', rand(-20, 20), 8, { life: 1.2, size: 0.85 }); }
+      else if (A === 'wave') {
+        d.pose = PC.sprites.img.wave ? 'wave' : 'paw'; this.breathe(d, 0.014, 0.7); d.tail = 0.6; d.look = true;
+        d.rot = Math.sin(this.t * 7) * 0.04; d.dy = -Math.abs(Math.sin(this.t * 6)) * 1.2;
+        if (!this.data.q) { this.data.q = 1; this.bubble('heart', 18, 4, { life: 1.2, size: 0.85 }); }
+        if (Math.random() < dt * 1.4) this.bubble('note', rand(-12, 18), rand(-4, 8), { life: 1.0 });
+      }
+      else if (A === 'box') {
+        d.pose = PC.sprites.img.box ? 'box' : 'sit'; this.breathe(d, 0.018, 0.45); d.tail = 0.2; d.look = true;
+        if (Math.random() < dt * 0.5) this.bubble('quest', 14, 0, { life: 1.1 });
+      }
+      else if (A === 'butterfly') {
+        d.pose = PC.sprites.img.butterfly ? 'butterfly' : 'look'; this.breathe(d); d.tail = 0.45; d.look = false;
+        d.rot = Math.sin(this.t * 2.6) * 0.03; d.dy = -Math.abs(Math.sin(this.t * 4)) * 0.9;
+        if (Math.random() < dt * 1.8) this.bubble('star', rand(-24, 28), rand(-18, 6), { life: 0.9, size: 0.7 });
+      }
+      else if (A === 'back') {
+        d.pose = PC.sprites.img.back ? 'back' : 'sit'; this.breathe(d, 0.016, 0.4); d.tail = 0.55; d.look = false;
+        d.rot = Math.sin(this.t * 1.8) * 0.015;
+      }
       if (this.t > this.data.dur) this.done = true;
     }
     // ---------------------------------------------------------------- WALK / RUN
@@ -211,13 +298,17 @@
     enter_RUN(a) { this.data = Object.assign({ tx: this.x, ty: this.y, speedMul: 1 }, a); this.stride = 0; this.skid = 0; }
     moveToward(dt, speed, d, run) {
       const D = this.data; let tx = D.tx, ty = D.ty;
-      if (D.follow) { tx = this.env.cursor.x + (D.off || 0); ty = PC.world.clampY(tx, this.env.cursor.y + 10); }
+      if (D.follow) {
+        tx = this.env.cursor.x + (D.off || 0);
+        const cy = this.env.cursor.y;
+        ty = PC.world.cursorInBottom(tx, cy) ? PC.world.floor(tx) : PC.world.clampY(tx, cy + 10);
+      }
       const dx = tx - this.x, dy = ty - this.y; const dist = Math.hypot(dx, dy);
       const stop = D.follow ? (D.stop || 90) * this.k : 10;
       if (dist <= stop || (D.follow && Math.abs(dx) <= stop && Math.abs(dy) < 60)) { return true; }
       if (Math.abs(dx) > 14) this.faceDir(dx > 0 ? 1 : -1);
       if (this.turnPausing) return false;
-      const step = Math.min(dist, speed * dt); this.x += (dx / dist) * step; this.y += (dy / dist) * step * 0.6; this.moved += step;
+      const step = Math.min(dist, speed * dt); this.x += (dx / dist) * step; this.y += (dy / dist) * step; this.moved += step;
       return false;
     }
     u_WALK(dt, d) {
@@ -312,12 +403,13 @@
     }
     // ---------------------------------------------------------------- PLAY (paws, tail, roll, bat, hop, pounce, zoomies, stalk, wiggle, scratchPlay, ball, food)
     enter_PLAY(a) {
-      this.act = a.act || pick(['paws', 'tail', 'roll', 'hop', 'pounce', 'zoomies', 'stalk', 'wiggle', 'scratchPlay']);
+      this.act = a.act || pick(['paws', 'tail', 'roll', 'hop', 'pounce', 'zoomies', 'stalk', 'wiggle', 'scratchPlay', 'yarn', 'reach']);
       this.data = Object.assign({ n: 0 }, a); this.act = this.act;
       const durs = {
         paws: [4, 7], tail: [3.2, 4.4], roll: [3.4, 5], bat: [3, 5],
         hop: [3.2, 4.8], pounce: [2.8, 3.6], zoomies: [4.5, 7], stalk: [4, 6.5],
-        wiggle: [2.8, 4.2], scratchPlay: [3.5, 5.5], ball: [60, 60], eat: [30, 30],
+        wiggle: [2.8, 4.2], scratchPlay: [3.5, 5.5], yarn: [4, 6.5], reach: [3, 5],
+        peek: [5.5, 9], ball: [60, 60], eat: [30, 30],
       };
       this.data.dur = a.dur || rand(...(durs[this.act] || [3, 5]));
       this.phase = 'go'; this.hits = 0; this.pt = 0; this.pCounter = 0;
@@ -336,6 +428,15 @@
         this.data.tx = W.clampX(this.x + this.dir * rand(160, 320) * k, 90 * k);
         this.data.ty = W.randomY(this.data.tx);
       }
+      if (this.act === 'peek') {
+        const W = PC.world, k = this.k;
+        const side = a.side || (Math.random() < 0.5 ? -1 : 1);
+        const edge = W.sideEdge(this.x, side, 44 * k);
+        this.data.side = edge.side;
+        this.data.tx = a.tx != null ? a.tx : edge.x;
+        this.data.ty = a.ty != null ? a.ty : edge.y;
+        this.phase = 'go';
+      }
       if (this.act === 'pounce' || this.act === 'hop') this.phase = 'ready';
     }
     u_PLAY(dt, d) {
@@ -344,8 +445,21 @@
         const ph = (t * 2.3) % 1; d.pose = ph < 0.5 ? 'paw' : 'sit'; d.rot = d.pose === 'paw' ? Math.sin(t * 14) * 0.04 : 0; d.look = true; d.eyes = 'open';
         if (Math.floor(t * 2.3) !== this.pCounter) { this.pCounter = Math.floor(t * 2.3); if (Math.random() < 0.4) this.sfx('chirp', { vol: 0.3, rate: rand(0.8, 1.3), minGap: 0.4 }); }
         this.env.pers.onPlay(dt);
-      } else if (A === 'tail') {                    // chase its own tail
-        d.pose = Math.floor(t * 4) % 2 ? 'sit' : 'stand'; d.look = false; d.tail = 1.5; d.rot = Math.sin(t * 9) * 0.05;
+      } else if (A === 'yarn') {
+        d.pose = PC.sprites.img.yarn ? 'yarn' : 'paw'; d.look = false; d.tail = 0.9; d.eyes = 'open';
+        d.dx = Math.sin(t * 5.5) * 3.2 * k; d.rot = Math.sin(t * 4.2) * 0.035; d.dy = -Math.abs(Math.sin(t * 6)) * 1.4;
+        if (Math.random() < dt * 1.5) this.bubble('star', rand(-20, 24), rand(-6, 14), { life: 0.8, size: 0.65 });
+        if (Math.floor(t * 2) !== this.pCounter) { this.pCounter = Math.floor(t * 2); this.sfx('chirp', { vol: 0.25, rate: rand(0.9, 1.25), minGap: 0.35 }); }
+        this.env.pers.onPlay(dt);
+      } else if (A === 'peek') {
+        this.playPeek(dt, d);
+      } else if (A === 'reach') {
+        d.pose = PC.sprites.img.reach ? 'reach' : 'paw'; this.breathe(d, 0.014, 0.8); d.tail = 0.7; d.look = true; d.eyes = 'open';
+        d.dy = -Math.abs(Math.sin(t * 5)) * 2.4 * k; d.rot = Math.sin(t * 3.5) * 0.03;
+        if (Math.random() < dt * 1.8) this.bubble('heart', rand(-18, 18), rand(-10, 8), { life: 1.1, size: 0.75 });
+        this.env.pers.onPlay(dt * 0.7);
+      } else if (A === 'tail') {                    // chase its own tail (one pose — no sit/stand strobe)
+        d.pose = 'sit'; d.look = false; d.tail = 1.5; d.rot = Math.sin(t * 9) * 0.05;
         if (t - this.data.spinAt > 0.34 && !this.turning) { this.data.spinAt = t; this.faceDir(-this.dir); if (Math.random() < 0.25) PC.fx('star', this.x + rand(-20, 20) * k, this.y - 90 * k, { life: 0.7, vy: -30, size: 0.7 }); }
         d.dy = -Math.abs(Math.sin(t * 8)) * 1.5; this.env.pers.onPlay(dt);
       } else if (A === 'roll') {                    // belly up, wiggle
@@ -365,9 +479,11 @@
         this.playZoomies(dt, d);
       } else if (A === 'stalk') {                   // sneak, then pounce
         this.playStalk(dt, d);
-      } else if (A === 'wiggle') {                  // happy butt-wiggle / stretch play
+      } else if (A === 'wiggle') {                  // happy butt-wiggle / stretch / reach play
         const ph = (t * 3.2) % 1;
-        d.pose = ph < 0.55 ? 'stretch' : 'sit'; d.tail = 1.3; d.look = true; d.eyes = 'happy';
+        const hasReach = !!PC.sprites.img.reach;
+        d.pose = ph < 0.4 ? 'stretch' : (ph < 0.7 && hasReach ? 'reach' : 'sit');
+        d.tail = 1.3; d.look = true; d.eyes = 'happy';
         d.sx = 1 + Math.sin(t * 11) * 0.05; d.sy = 1 - Math.sin(t * 11) * 0.03;
         d.dx = Math.sin(t * 14) * 2.2 * k; d.rot = Math.sin(t * 10) * 0.04;
         if (Math.random() < dt * 2) this.bubble('star', rand(-16, 16), rand(-4, 12), { life: 0.7, size: 0.65 });
@@ -385,7 +501,48 @@
         this.env.pers.onPlay(dt * 0.75);
       } else if (A === 'ball') this.playBall(dt, d);
       else if (A === 'eat') this.eatFood(dt, d);
-      if (A !== 'ball' && A !== 'eat' && A !== 'zoomies' && A !== 'stalk' && A !== 'pounce' && A !== 'hop' && t > this.data.dur) this.done = true;
+      if (A !== 'ball' && A !== 'eat' && A !== 'zoomies' && A !== 'stalk' && A !== 'pounce' && A !== 'hop' && A !== 'peek' && t > this.data.dur) this.done = true;
+    }
+    /** Walk to a desk side (above taskbar) and peek inward from that same edge. */
+    playPeek(dt, d) {
+      const k = this.k, side = this.data.side || 1;
+      const tx = this.data.tx, ty = this.data.ty;
+      if (this.phase === 'go') {
+        const dx = tx - this.x, dy = ty - this.y, dist = Math.hypot(dx, dy);
+        if (Math.abs(dx) > 10) this.faceDir(dx > 0 ? 1 : -1);
+        if (this.turnPausing) { d.pose = 'crouch'; return; }
+        if (dist < 22) {
+          this.x = tx; this.y = ty; this.phase = 'hide'; this.pt = 0; this.t = 0;
+          this.faceDir(-side); // face into the desktop from this edge
+          return;
+        }
+        const sp = this.walkSpeed * 1.05; const step = Math.min(dist, sp * dt);
+        this.x += (dx / dist) * step; this.y += (dy / dist) * step;
+        this.stride = (this.stride || 0) + dt * 2.2; const ph = this.stride % 1;
+        d.pose = ph < 0.5 ? 'walk' : 'stand';
+        d.dy = -Math.abs(Math.sin(this.stride * Math.PI * 2)) * 2.2 * k; d.tail = 0.55; d.look = false;
+        if (this.t > 14) { this.phase = 'hide'; this.pt = 0; this.t = 0; this.faceDir(-side); }
+      } else if (this.phase === 'hide') {
+        // Slip a little off the edge, then peek back in on the same side
+        this.pt += dt;
+        const hide = clamp(this.pt / 0.45, 0, 1);
+        this.faceDir(-side);
+        d.pose = 'crouch'; d.sy = 0.92; d.sx = 1.04; d.tail = 0.3; d.look = false;
+        d.dx = side * (18 + 28 * hide) * k; // tuck toward the bezel / taskbar corner
+        if (this.pt > 0.55) { this.phase = 'peek'; this.pt = 0; this.t = 0; this.bubble('quest', -side * 18, -2, { life: 1.2 }); }
+      } else {
+        this.pt += dt;
+        const pop = ease.outBack(clamp(this.pt / 0.35, 0, 1));
+        this.faceDir(-side);
+        d.pose = PC.sprites.img.peek ? 'peek' : 'crouch';
+        d.look = true; d.tail = 0.4; d.eyes = 'open';
+        // Peek in from the same side: stay near edge, bob slightly into the desk
+        d.dx = side * (22 - 16 * pop) * k + Math.sin(this.pt * 2.2) * 1.6 * k;
+        d.dy = -Math.abs(Math.sin(this.pt * 2.8)) * 1.1 * k;
+        this.y = PC.world.floor(this.x); // keep on the strip above the taskbar
+        if (Math.random() < dt * 0.35) this.bubble('quest', -side * 14, 0, { life: 1.0 });
+        if (this.pt > this.data.dur * 0.55) this.done = true;
+      }
     }
     playHop(dt, d) {
       const k = this.k, g = 2400 * k;
@@ -472,6 +629,7 @@
     playBall(dt, d) {
       const b = this.env.toys.ball, k = this.k; this.pt += dt;
       if (!b) { d.pose = 'sit'; this.done = true; return; }
+      if (b.held) this.done = false;
       this.env.pers.onPlay(dt * 0.8);
       const dx = b.x - this.x, dy = b.y - this.y, close = Math.abs(dx) < 80 * k && Math.abs(dy) < 40 * k;
       if (this.phase === 'go' || this.phase === 'chase') {
@@ -486,7 +644,7 @@
           d.pose = fast ? (ph < 0.3 ? 'run' : ph < 0.5 ? 'leap' : ph < 0.8 ? 'run' : 'crouch') : (ph < 0.5 ? 'walk' : 'stand');
           d.dy = -Math.abs(Math.sin(this.stride * Math.PI * 2)) * 2.5 * k; d.tail = 0.9; d.look = true;
           if (Math.floor((this.stride - dt * (fast ? 3.1 : 2)) * 2) !== Math.floor(this.stride * 2)) this.sfx('step', { vol: 0.1, minGap: 0.08 });
-          if (b.rest > 2.6 && this.hits >= 2) { this.done = true; }
+          if (!b.held && b.rest > 3.2 && this.hits >= 3) { this.done = true; }
           if (this.pt > 50) this.done = true;
         }
       } else if (this.phase === 'pounce') {         // wiggle, then swat
@@ -530,7 +688,7 @@
       this.env.pers.onPetStart(); if (this.act === 'menuPet') this.hand = { t: 0 };
     }
     u_PETTED(dt, d) {
-      d.pose = 'sit'; d.eyes = 'happy'; d.tail = 0.7; d.look = false;
+      d.pose = PC.sprites.img.happy ? 'happy' : 'sit'; d.eyes = 'open'; d.tail = 0.7; d.look = false;
       const A = this.act; let sway = 0;
       if (A === 'pet') {
         if (this.petting) { this.data.idle = 0; this.petAcc += dt; this.env.pers.onPet(dt); } else this.data.idle += dt;
@@ -558,10 +716,15 @@
         this.bubble('heart', rand(-36, 36), rand(-10, 30), { life: rand(1.2, 1.8), size: rand(0.85, 1.35), vx: rand(-40, 40), vy: rand(-70, -30) });
       }
     }
-    dragTo(px, py) { this.drag.tx = px; this.drag.ty = py; }
+    dragTo(px, py) { if (!this.drag) return; this.drag.tx = px; this.drag.ty = py; }
     pickUp(px, py) {
-      const s = this.toSprite(px, py); const m = PC.sprites.meta[this.cur.pose];
-      this.drag = { ox: this.x - px, oy: (this.y - this.z) - py, tx: px, ty: py, sxp: this.x, syp: this.y - this.z, hist: [] };
+      // If cursor coords are bogus/far, grab from the cat itself (avoids invisible teleport)
+      let gx = px, gy = py;
+      if (!Number.isFinite(gx) || !Number.isFinite(gy) || Math.hypot(gx - this.x, gy - (this.y - this.z)) > 900 * this.k) {
+        gx = this.x; gy = this.y - this.z - 40 * this.k;
+      }
+      this.drag = { ox: this.x - gx, oy: (this.y - this.z) - gy, tx: gx, ty: gy, sxp: this.x, syp: this.y - this.z, hist: [] };
+      this.prev = null; this.fade = 1;
       this.go('DRAGGED', {});
     }
     release(vx, vy) {
@@ -574,22 +737,25 @@
     }
     u_DRAGGED(dt, d) {
       const g = 2600 * this.k;
+      // Always show held pose while picked up (even if drag briefly missing)
+      d.pose = PC.sprites.img.held ? 'held' : 'roll';
+      d.eyes = 'happy'; d.tail = 1.1; d.look = false;
       if (this.phase === 'held') {
-        const D = this.drag; if (!D) return;
-        const nx = D.tx + D.ox, ny = D.ty + D.oy; const vx = (nx - this.x) / Math.max(dt, 1e-3);
-        this.x += (nx - this.x) * Math.min(1, dt * 22); const sy = this.y - this.z; const nsy = sy + (ny - sy) * Math.min(1, dt * 22);
-        this.z = Math.max(0, this.y - nsy); if (nsy > this.y) this.y = nsy, this.z = 0;       // dragging down moves the ground reference too
-        this.heldRot += (clamp(vx * 0.0006, -0.5, 0.5) - this.heldRot) * Math.min(1, dt * 8);
-        D.hist.push({ t: this.clock, x: D.tx, y: D.ty }); while (D.hist.length > 6) D.hist.shift();
-        // Only the held pose (roll rotated 270°) — no hands, extra love hearts while carried
-        d.pose = 'held';
-        d.rot = this.heldRot + Math.sin(this.t * 4.5) * 0.06;
+        const D = this.drag;
+        if (D) {
+          const nx = D.tx + D.ox, ny = D.ty + D.oy; const vx = (nx - this.x) / Math.max(dt, 1e-3);
+          // Snap tightly so the cat stays under the cursor (no invisible offset box)
+          this.x += (nx - this.x) * Math.min(1, dt * 36);
+          const sy = this.y - this.z; const nsy = sy + (ny - sy) * Math.min(1, dt * 36);
+          this.z = Math.max(0, this.y - nsy); if (nsy > this.y) this.y = nsy, this.z = 0;
+          this.heldRot += (clamp(vx * 0.0006, -0.5, 0.5) - this.heldRot) * Math.min(1, dt * 8);
+          D.hist.push({ t: this.clock, x: D.tx, y: D.ty }); while (D.hist.length > 6) D.hist.shift();
+        }
+        d.rot = (this.heldRot || 0) + Math.sin(this.t * 4.5) * 0.06;
         d.sy = 1.04 + Math.sin(this.t * 6.5) * 0.02;
         d.sx = 0.98;
         d.dy = Math.sin(this.t * 5.5) * 2 * this.k;
         d.dx = Math.sin(this.t * 6.5) * 1.2 * this.k;
-        d.eyes = 'happy';
-        d.tail = 1.1; d.look = false;
         this.loveAt = (this.loveAt || 0) - dt;
         if (this.loveAt <= 0) {
           this.loveAt = rand(0.12, 0.28);
@@ -625,8 +791,16 @@
       if (A === 'startled') {                       // fur-puff leap backwards
         const g = 2400 * this.k; if (this.z > 0 || this.vz > 0) { this.vz -= g * dt; this.z += this.vz * dt; this.x += this.vx * dt; if (this.z <= 0) { this.z = 0; this.vz = 0; this.vx = 0; this.dust(3); } }
         d.pose = this.z > 3 ? 'leap' : 'crouch'; const puff = this.z > 0 ? 1.1 : 1 + 0.06 * Math.max(0, 1 - t / 0.8); d.sx = puff; d.sy = puff; d.rot = -0.12 * this.dir * (this.z > 0 ? 1 : 0); d.eyes = 'open'; d.tail = 1.6; d.dx = this.z > 0 ? 0 : Math.sin(t * 40) * 1.2;
-      } else if (A === 'surprised') { d.pose = 'stand'; const p = ease.outBack(clamp(t / 0.18, 0, 1)); d.sy = 1 + 0.07 * p * (t < 0.8 ? 1 : 0); d.sx = 1 - 0.03 * p; d.dy = -3 * k0(this) * (t < 0.2 ? 1 : 0); d.eyes = 'open'; d.look = true; d.tail = 0.3; }
-      else { d.pose = 'sit'; d.eyes = 'half'; d.tail = 1.7; d.look = false; d.rot = Math.sin(t * 20) * 0.01; d.sx = 1.02; if (t > 1.1 && !this.turning && !this.data.t) { this.data.t = 1; this.faceDir(-this.dir); } }
+      } else if (A === 'surprised') {
+        d.pose = PC.sprites.img.shocked ? 'shocked' : 'stand';
+        const p = ease.outBack(clamp(t / 0.18, 0, 1)); d.sy = 1 + 0.07 * p * (t < 0.8 ? 1 : 0); d.sx = 1 - 0.03 * p;
+        d.dy = -3 * k0(this) * (t < 0.2 ? 1 : 0); d.eyes = 'open'; d.look = true; d.tail = 0.3;
+        d.dx = Math.sin(t * 28) * 1.4 * (t < 0.7 ? 1 : 0.3);
+      } else {
+        d.pose = PC.sprites.img.angry ? 'angry' : 'sit'; d.eyes = 'half'; d.tail = 1.7; d.look = false;
+        d.rot = Math.sin(t * 20) * 0.015; d.sx = 1.02; d.dx = Math.sin(t * 22) * 1.1;
+        if (t > 1.1 && !this.turning && !this.data.t) { this.data.t = 1; this.faceDir(-this.dir); }
+      }
       if (t > this.data.dur) { if (this.data.thenWake) this.go('WAKE'); else this.done = true; }
     }
   }

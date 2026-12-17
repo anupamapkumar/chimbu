@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'">
-<title>Pixel Cat</title>
+<title>Desktop Cat</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,12 +12,13 @@
 <div id="tag" class="px hidden"></div>
 
 <div id="menu" class="px hidden" role="menu">
-  <div class="mhead"><span id="m-name">Mochi</span>
+  <div class="mhead"><span id="m-name">Desktop Cat</span>
     <div class="bars">
       <div class="bar"><b>HAP</b><i id="b-happiness"></i></div>
       <div class="bar"><b>ENE</b><i id="b-energy"></i></div>
       <div class="bar"><b>SLP</b><i id="b-sleepiness"></i></div>
       <div class="bar"><b>AFF</b><i id="b-affection"></i></div>
+      <div class="bar"><b>HUN</b><i id="b-hunger"></i></div>
     </div>
   </div>
   <button data-act="pet">Pet</button>
@@ -37,9 +38,15 @@
   <label>Size <input id="s-size" type="range" min="0.5" max="2" step="0.05"><span id="v-size"></span></label>
   <label>Speed <input id="s-speed" type="range" min="0.5" max="2" step="0.05"><span id="v-speed"></span></label>
   <label>Volume <input id="s-volume" type="range" min="0" max="1" step="0.05"><span id="v-volume"></span></label>
-  <label class="chk"><input id="s-randomWalk" type="checkbox"><i></i>Random walking</label>
+  <label class="chk"><input id="s-randomWalk" type="checkbox"><i></i>Wander on my own</label>
   <label class="chk"><input id="s-alwaysOnTop" type="checkbox"><i></i>Always on top</label>
   <label class="chk"><input id="s-sound" type="checkbox"><i></i>Sound</label>
+  <label class="chk"><input id="s-notifications" type="checkbox"><i></i>Windows notifications</label>
+  <label>Alerts <select id="s-notifyFreq">
+    <option value="rare">Rare</option>
+    <option value="normal">Normal</option>
+    <option value="often">Often</option>
+  </select></label>
   <label class="chk"><input id="s-autoStart" type="checkbox"><i></i>Start with Windows</label>
   <label class="chk"><input id="s-multiMonitor" type="checkbox"><i></i>Use all monitors</label>
   <div class="row"><button id="s-reset">Reset mood</button><button id="s-done">Done</button></div>
@@ -55,6 +62,7 @@
 <script src="sprites.js"></script>
 <script src="audio.js"></script>
 <script src="personality.js"></script>
+<script src="notify.js"></script>
 <script src="draw.js"></script>
 <script src="world.js"></script>
 <script src="cat.js"></script>

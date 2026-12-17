@@ -1,41 +1,91 @@
-# Pixel Cat – Windows desktop pet (Electron)
+# Desktop Cat — Windows desktop pet (Electron)
 
-Your calico cat, extracted from your own artwork (nothing redrawn), living on your desktop.
+A calico cat from your own artwork, living on the Windows desktop. The app name is **Desktop Cat**. The cat’s personal name defaults to Desktop Cat and can be changed in the menu.
 
-## Run it (Windows 10/11)
-1. Install Node.js 20+ from nodejs.org
-2. In this folder:  `npm install`  then  `npm start`
-3. Tray icon (bottom-right) → Show / Hide / Call cat to me / Exit.
+## Run (Windows 10/11)
 
-## Build the .exe
-`npm run dist:portable`  → `dist/PixelCat-1.0.0-portable.exe`
-`npm run dist`           → portable + installer (NSIS)
-(needs internet once, so electron-builder can download Electron.)
+1. Install Node.js 20+ from nodejs.org (add it to PATH).
+2. In this folder:
+
+```
+npm install
+npm start
+```
+
+If `npm` is not on PATH, use the full path, for example:
+
+```
+"C:\Program Files\nodejs\npm.cmd" start
+```
+
+You can also launch:
+
+```
+node_modules\electron\dist\electron.exe .
+```
+
+Tray icon (bottom-right) → Show / Hide / Call cat to me / Exit.
+
+Quit from the tray **Exit** or the right-click menu **Exit application** so the process actually ends.
+
+## Build the Windows EXE
+
+```
+npm run dist:portable
+```
+
+Creates `dist/DesktopCat-Portable-1.1.0.exe`.
+
+```
+npm run dist
+```
+
+Creates the portable EXE plus an NSIS installer `DesktopCat-Setup-1.1.0.exe`.
+
+Needs internet once so electron-builder can download Electron.
 
 ## Controls
-- Hover cat: it captures the mouse; everywhere else clicks pass through to your apps.
-- Click head / belly / paws / tail / body: different reactions. Double-click: random cute animation.
-- Press and drag on the HEAD: petting (happy eyes, purr, hearts, affection up).
-- Press and drag on the body: pick up; release to throw/drop; it falls, bounces, lands.
-- Right-click: Pet, Play (ball), Feed (bowl), Sleep, Wake up, Pick up, Change name, Settings, Hide, Exit.
-- Drag the ball with the mouse and throw it.
 
-## Settings (saved to %APPDATA%/Pixel Cat/pixelcat.json)
-Size, speed, random walking, always-on-top, sound, volume, start with Windows (works in the packaged exe), all monitors.
-Mood (happiness / energy / sleepiness / affection) and name are saved too.
+- Hover the cat: it captures the mouse. Everywhere else, clicks pass through to your apps.
+- Click head / belly / paws / tail / body: different reactions.
+- Double-click: purr, then a short play dash (cooldown so it does not stack).
+- Drag the head: pet (purr, hearts, affection up).
+- Drag the body: pick up; release to drop.
+- Right-click menu: Pet, Play, Feed, Sleep, Wake up, Pick up, Change name, Settings, Hide cat, Exit application.
+- **Play** always spawns a ball. Drag the ball; the cat notices and chases it.
+- Status bars: HAP (happiness), ENE (energy), SLP (sleepiness), AFF (affection), HUN (hunger). Saved between sessions.
+
+## Settings (saved under %APPDATA%)
+
+Size, speed, volume, sound, wander on my own, always on top, Windows notifications on/off, alert frequency (rare / normal / often), start with Windows (packaged EXE), all monitors.
 
 ## Project layout
-- src/main.js – transparent click-through overlay window, tray, storage, IPC
-- src/preload.js – safe bridge
-- src/renderer/cat.js – state machine (IDLE WALK RUN SIT SLEEP WAKE JUMP LAND PLAY GROOM STRETCH PETTED DRAGGED STARTLED)
-- src/renderer/brain.js – autonomous behaviour (weighted random, anti-repeat, driven by personality)
-- src/renderer/personality.js – the 4 stats + persistence
-- src/renderer/draw.js, world.js, sprites.js, audio.js, ui.js, app.js, style.css, index.html
-- assets/sprites/*.png – 16 extracted poses; assets/sounds/*.wav – synthesised sfx
-- tools/extract.py, build_meta.py, make_sounds.py – regenerate assets
-- tests/ – logic.test.js (npm test), smoke.py, interact.py, shots.py (Playwright, need a local http server)
 
-## Modifying
-- New artwork: replace the PNGs, edit tools/build_meta.py (facing, head circle, eyes, tail side), run it.
-- Behaviour odds: Brain.weights() in brain.js. Stat rates: Personality.tick().
-- New animation: add `enter_X/u_X` in cat.js, trigger from brain.start().
+- `src/main.js` — overlay window, tray, storage, native Windows notifications, IPC
+- `src/preload.js` — bridge
+- `src/renderer/cat.js` — animation states
+- `src/renderer/brain.js` — one activity at a time, driven by needs
+- `src/renderer/personality.js` — HAP / ENE / SLP / AFF / HUN
+- `src/renderer/notify.js` — toast + speech-bubble copy (separate from animation)
+- `src/renderer/app.js`, `world.js`, `draw.js`, `ui.js`, `audio.js`
+- `assets/sprites/*.png` — poses from your sheet (same cat, not redrawn)
+- `assets/sounds/*.wav`
+- `tests/` — `npm test`
+
+## Animation cleanup (from the attached video)
+
+Removed or reduced:
+
+- Two poses drawn on top of each other (ghost sit + stand/look).
+- Rapid sit/stand strobe while chasing the tail.
+- Watch-cursor flipping wink/blush/shy every few seconds.
+- Constant cursor chasing along the bottom strip.
+- Play menu random-gesture instead of a real ball.
+
+Kept: sit, walk, run, play, yawn, sleep, wake, pet, groom, stretch, ball chase.
+
+## Tests
+
+```
+npm test
+```
